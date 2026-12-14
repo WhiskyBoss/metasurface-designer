@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>超穎表面設計 Metasurface Designer</title>
+<style>
+:root{--bg:#0d0a1a;--panel:#1a1430;--panel2:#221a42;--ink:#f0ecff;--mut:#b3a8d9;--acc:#a78bfa;--acc2:#fbbf24;--line:#382d63;--good:#4ade80}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1000px 500px at 15% -10%,#2e2160,var(--bg));color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;line-height:1.55}
+.wrap{max-width:1080px;margin:0 auto;padding:18px 14px 40px}
+header{padding:22px 4px 8px}.kicker{color:var(--acc);letter-spacing:.18em;font-size:.78rem;font-weight:700}
+h1{margin:.2em 0;font-size:clamp(1.6rem,5vw,2.6rem)}.sub{color:var(--mut);max-width:780px}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:860px){.grid{grid-template-columns:330px 1fr}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35);margin-bottom:14px}
+label{display:block;font-size:.88rem;color:var(--mut);margin:12px 0 4px}label b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}select{width:100%;padding:9px;border-radius:9px;background:#130e28;color:var(--ink);border:1px solid var(--line)}
+button{background:var(--acc);color:#1c1038;border:0;border-radius:10px;padding:10px 14px;font-weight:800;cursor:pointer;margin:6px 6px 0 0}
+button.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+canvas{width:100%;height:240px;display:block;background:#100b24;border:1px solid var(--line);border-radius:12px}
+canvas.sq{height:300px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px}
+.stat{background:#130e28;border:1px solid var(--line);border-radius:12px;padding:10px}.stat .v{font-size:1.12rem;font-weight:800;color:var(--acc2);font-variant-numeric:tabular-nums}.stat .k{font-size:.78rem;color:var(--mut)}
+.note{color:var(--mut);font-size:.9rem}.warn{border-left:4px solid var(--acc2);padding:8px 12px;background:rgba(251,191,36,.08);border-radius:0 10px 10px 0}
+footer{color:var(--mut);font-size:.85rem;margin-top:8px;border-top:1px solid var(--line);padding-top:14px}
+code{color:var(--acc)}h2{font-size:1.05rem;margin:.2em 0 .6em}
+table{width:100%;border-collapse:collapse;font-size:.86rem}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums}th{color:var(--mut)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="kicker">FLAT OPTICS · GENERALIZED SNELL · PHASE GRADIENT</div>
+<h1>🪞 超穎表面設計</h1>
+<p class="sub">Metasurface Designer — 以相位梯度與廣義 Snell 定律設計光束偏折與聚焦透鏡（metalens），查示意單元胞相位庫挑選奈米柱尺寸，並用 Gerchberg–Saxton 迭代做全像相位擷取。</p>
+</header>
+
+<div class="grid">
+<section class="card" aria-label="參數">
+<h2>設計參數</h2>
+<label>工作波長 λ (nm) <b id="vLam"></b></label><input id="lambda" type="range" min="400" max="1600" step="10" value="633">
+<label>入射角 θᵢ (°) <b id="vThi"></b></label><input id="thetaI" type="range" min="-60" max="60" step="1" value="0">
+<label>目標偏折角 θₜ (°) <b id="vTht"></b></label><input id="thetaT" type="range" min="-75" max="75" step="1" value="30">
+<label>單元胞週期 p (nm) <b id="vP"></b></label><input id="period" type="range" min="200" max="900" step="10" value="400">
+<label>每 2π 超晶胞單元數 M <b id="vM"></b></label><input id="cells" type="range" min="3" max="16" step="1" value="8">
+<label>透鏡半徑 R (µm) <b id="vR"></b></label><input id="radius" type="range" min="5" max="100" step="1" value="30">
+<label>焦距 f (µm) <b id="vF"></b></label><input id="focal" type="range" min="5" max="200" step="1" value="40">
+<label>全像目標圖案</label>
+<select id="holoTarget"><option value="ring">圓環</option><option value="spots">雙光點</option><option value="cross">十字</option><option value="letter">字母 L</option></select>
+<label>GS 迭代次數 <b id="vIt"></b></label><input id="iters" type="range" min="5" max="200" step="5" value="60">
+<button id="runHolo">執行 GS 全像擷取</button>
+<p class="warn">誠實標示：單元胞相位庫為<b>示意（schematic）</b>模型 — 以解析式模擬奈米柱寬度→相位／穿透率的單調關係，<b>非</b> FDTD／RCWA 全波模擬結果；真實設計必須以全波模擬建立庫並驗證耦合、色散與製造誤差。</p>
+</section>
+
+<div>
+<section class="card">
+<h2>相位梯度偏折（廣義 Snell 定律）</h2>
+<canvas id="cvSteer" width="900" height="340"></canvas>
+<div class="stats" id="steerStats"></div>
+</section>
+<section class="card">
+<h2>超晶胞單元挑選（示意相位庫）</h2>
+<div id="cellTable"></div>
+<p class="note">由目標相位階梯 Φ<sub>k</sub>=2πk/M 反查庫中寬度；相位誤差與平均穿透率為庫模型內的估計。階梯離散化（閃耀光柵近似）效率上限約 sinc²(1/M)。</p>
+</section>
+</div>
+</div>
+
+<div class="grid">
+<section class="card">
+<h2>Metalens 相位剖面 Φ(r)</h2>
+<canvas id="cvLens" width="900" height="320"></canvas>
+<div class="stats" id="lensStats"></div>
+</section>
+<section class="card">
+<h2>GS 全像：目標 / 重建強度 / 相位</h2>
+<canvas id="cvHolo" class="sq" width="900" height="360"></canvas>
+<div class="stats" id="holoStats"></div>
+</section>
+</div>
+
+<section class="card">
+<h2>模型說明</h2>
+<p class="note">廣義 Snell 定律（穿透式、兩側折射率 nᵢ、nₜ）：<code>nₜsinθₜ − nᵢsinθᵢ = (λ/2π)·dΦ/dx</code>。本頁取空氣中 nᵢ=nₜ=1；若右式使 |sinθₜ|&gt;1，該階次為倏逝波（evanescent），無傳播光束。超晶胞週期 Λ=M·p 亦可由光柵方程式讀出各繞射階次方向。Metalens 相位 <code>Φ(r)=−(2π/λ)(√(r²+f²)−f)</code>（mod 2π），數值孔徑 NA=sin(atan(R/f))，繞射極限光斑半徑約 0.61λ/NA。Gerchberg–Saxton：在像平面強制目標振幅、在超穎表面平面強制均勻振幅（相位型元件），以 FFT 在兩平面間迭代投影；重建品質以與目標的正規化相關係數報告。</p>
+</section>
+
+<footer><p><strong>免責聲明：</strong>本網站為非營利教育用途，內容僅供學習與示範，不構成工程或專業建議；單元胞庫為示意模型，實際元件設計請以全波電磁模擬與實驗量測為準。</p></footer>
+</div>
+
+<script>
+"use strict";
+var DEG=180/Math.PI, RAD=Math.PI/180;
+function wrapPi(x){ x=(x+Math.PI)%(2*Math.PI); if(x<0)x+=2*Math.PI; return x-Math.PI; }
+function wrap2pi(x){ x=x%(2*Math.PI); return x<0?x+2*Math.PI:x; }
+
+/* Generalized Snell: n_t sin(theta_t) = n_i sin(theta_i) + (lambda/2pi) dPhi/dx
+   lambda and gradient units consistent (lambda nm, dPhi/dx rad/nm). */
+function steeringAngle(thetaIdeg, lambdaNm, gradRadPerNm, ni, nt){
+  ni=ni==null?1:ni; nt=nt==null?1:nt;
+  var s=(ni*Math.sin(thetaIdeg*RAD)+(lambdaNm/(2*Math.PI))*gradRadPerNm)/nt;
+  if(Math.abs(s)>1) return {thetaDeg:null,sinTheta:s,evanescent:true};
+  return {thetaDeg:Math.asin(s)*DEG,sinTheta:s,evanescent:false};
+}
+function requiredGradient(thetaIdeg,thetaTdeg,lambdaNm,ni,nt){
+  ni=ni==null?1:ni; nt=nt==null?1:nt;
+  return (2*Math.PI/lambdaNm)*(nt*Math.sin(thetaTdeg*RAD)-ni*Math.sin(thetaIdeg*RAD)); // rad/nm
+}
+/* Grating orders of a supercell of period Lambda (nm): sin(theta_m)=sin(theta_i)+m lambda/Lambda */
+function gratingOrders(thetaIdeg,lambdaNm,supercellNm,mMax){
+  var out=[];
+  for(var m=-mMax;m<=mMax;m++){
+    var s=Math.sin(thetaIdeg*RAD)+m*lambdaNm/supercellNm;
+    out.push({m:m,sinTheta:s,thetaDeg:Math.abs(s)<=1?Math.asin(s)*DEG:null,propagating:Math.abs(s)<=1});
+  }
+  return out;
+}
+/* Blazed-grating staircase efficiency estimate for M phase levels */
+function staircaseEfficiency(M){ var s=Math.sin(Math.PI/M)/(Math.PI/M); return s*s; }
+
+/* ---- Schematic unit-cell library (labelled as such in UI) ----
+   Nanopillar width w in [80, 340] nm (for period ~400 nm at 633 nm design point).
+   Phase: smooth monotonic 0..2pi sweep modelled by a logistic in w, rescaled so
+   endpoints span (nearly) full 2pi; transmission dips near resonance mid-range.
+   Wavelength scaling: optical size ~ w/lambda, so effective width scales. */
+var LIB={wMin:80,wMax:340,lambda0:633};
+function libraryPhase(widthNm,lambdaNm){
+  lambdaNm=lambdaNm||LIB.lambda0;
+  var wEff=widthNm*LIB.lambda0/lambdaNm;
+  var x=(wEff-LIB.wMin)/(LIB.wMax-LIB.wMin);
+  x=Math.max(-0.5,Math.min(1.5,x));
+  // logistic centred at 0.5, normalised to [0,1] over x in [0,1]
+  function sig(v){return 1/(1+Math.exp(-6*(v-0.5)));}
+  var lo=sig(0),hi=sig(1);
+  var frac=(sig(x)-lo)/(hi-lo);
+  return wrap2pi(frac*2*Math.PI);
+}
+function libraryTransmission(widthNm,lambdaNm){
+  lambdaNm=lambdaNm||LIB.lambda0;
+  var wEff=widthNm*LIB.lambda0/lambdaNm;
+  var x=(wEff-LIB.wMin)/(LIB.wMax-LIB.wMin);
+  var dip=0.35*Math.exp(-Math.pow((x-0.5)/0.16,2)); // resonance dip
+  return Math.max(0.05,Math.min(0.99,0.95-dip));
+}
+function libraryTable(lambdaNm,n){
+  n=n||27; var rows=[];
+  for(var i=0;i<n;i++){
+    var w=LIB.wMin+(LIB.wMax-LIB.wMin)*i/(n-1);
+    rows.push({width:w,phase:libraryPhase(w,lambdaNm),transmission:libraryTransmission(w,lambdaNm)});
+  }
+  return rows;
+}
+/* Invert library: width whose phase is closest (circular distance) to target,
+   by dense scan + local refinement. */
+function widthForPhase(targetPhase,lambdaNm){
+  var best=null,bestErr=1e9,w;
+  for(w=LIB.wMin;w<=LIB.wMax;w+=1){
+    var e=Math.abs(wrapPi(libraryPhase(w,lambdaNm)-targetPhase));
+    if(e<bestErr){bestErr=e;best=w;}
+  }
+  for(var dw=-1;dw<=1;dw+=0.05){
+    w=best+dw; if(w<LIB.wMin||w>LIB.wMax)continue;
+    var e2=Math.abs(wrapPi(libraryPhase(w,lambdaNm)-targetPhase));
+    if(e2<bestErr){bestErr=e2;best=w;}
+  }
+  return {width:best,phase:libraryPhase(best,lambdaNm),
+          transmission:libraryTransmission(best,lambdaNm),phaseErrorDeg:bestErr*DEG};
+}
+function designSupercell(M,lambdaNm){
+  var cells=[],errSum=0,trSum=0;
+  for(var k=0;k<M;k++){
+    var target=2*Math.PI*k/M;
+    var c=widthForPhase(target,lambdaNm);
+    cells.push({k:k,targetPhase:target,width:c.width,phase:c.phase,
+                transmission:c.transmission,phaseErrorDeg:c.phaseErrorDeg});
+    errSum+=c.phaseErrorDeg; trSum+=c.transmission;
+  }
+  return {cells:cells,meanPhaseErrorDeg:errSum/M,meanTransmission:trSum/M,
+          staircaseEfficiency:staircaseEfficiency(M),
+          estimatedEfficiency:staircaseEfficiency(M)*(trSum/M)};
+}
+
+/* ---- Metalens ---- */
+function lensPhase(rUm,fUm,lambdaNm){
+  var lamUm=lambdaNm/1000;
+  return wrap2pi(-(2*Math.PI/lamUm)*(Math.sqrt(rUm*rUm+fUm*fUm)-fUm));
+}
+function lensPhaseUnwrapped(rUm,fUm,lambdaNm){
+  var lamUm=lambdaNm/1000;
+  return -(2*Math.PI/lamUm)*(Math.sqrt(rUm*rUm+fUm*fUm)-fUm);
+}
+function numericalAperture(Rum,fUm){ return Math.sin(Math.atan2(Rum,fUm)); }
+function focalSpotUm(lambdaNm,NA){ return 0.61*(lambdaNm/1000)/NA; } // Airy radius
+function fresnelZones(Rum,fUm,lambdaNm){
+  var lamUm=lambdaNm/1000;
+  return (Math.sqrt(Rum*Rum+fUm*fUm)-fUm)/lamUm; // number of 2pi wraps
+}
+function minPeriodForLens(Rum,fUm,lambdaNm){
+  // Nyquist: local phase gradient at edge, period <= lambda/(2 NA)... local grating
+  var NA=numericalAperture(Rum,fUm);
+  return (lambdaNm)/(2*NA); // nm, sampling criterion p < lambda/(2NA)
+}
+
+/* ---- 2D FFT + Gerchberg-Saxton ---- */
+function fft1(re,im,invert,offset,stride){
+  offset=offset||0; stride=stride||1;
+  var n=0; // length inferred by caller via fft1.n
+  n=fft1.n;
+  var i,j,bit,len,k;
+  for(i=1,j=0;i<n;i++){ bit=n>>1; for(;j&bit;bit>>=1)j^=bit; j^=bit;
+    if(i<j){var a=offset+i*stride,b=offset+j*stride;
+      var tr=re[a];re[a]=re[b];re[b]=tr;var ti=im[a];im[a]=im[b];im[b]=ti;} }
+  for(len=2;len<=n;len<<=1){
+    var ang=2*Math.PI/len*(invert?1:-1),wr=Math.cos(ang),wi=Math.sin(ang);
+    for(i=0;i<n;i+=len){ var cwr=1,cwi=0;
+      for(k=0;k<len/2;k++){
+        var u=offset+(i+k)*stride, v=offset+(i+k+len/2)*stride;
+        var ur=re[u],ui=im[u];
+        var vr=re[v]*cwr-im[v]*cwi;
+        var vi=re[v]*cwi+im[v]*cwr;
+        re[u]=ur+vr;im[u]=ui+vi;re[v]=ur-vr;im[v]=ui-vi;
+        var nwr=cwr*wr-cwi*wi;cwi=cwr*wi+cwi*wr;cwr=nwr;
+      } }
+  }
+  if(invert)for(i=0;i<n;i++){var q=offset+i*stride;re[q]/=n;im[q]/=n;}
+}
+function fft2(re,im,N,invert){
+  fft1.n=N;
+  for(var r=0;r<N;r++) fft1(re,im,invert,r*N,1);
+  for(var c=0;c<N;c++) fft1(re,im,invert,c,N);
+}
+function targetPattern(kind,N){
+  var a=new Float64Array(N*N),cx=N/2,cy=N/2;
+  for(var y=0;y<N;y++)for(var x=0;x<N;x++){
+    var dx=x-cx,dy=y-cy,v=0;
+    if(kind==="ring"){ var r=Math.sqrt(dx*dx+dy*dy); v=Math.abs(r-N*0.28)<1.6?1:0; }
+    else if(kind==="spots"){ v=(Math.hypot(dx+N*0.18,dy)<2.2||Math.hypot(dx-N*0.18,dy)<2.2)?1:0; }
+    else if(kind==="cross"){ v=(Math.abs(dx)<1.6&&Math.abs(dy)<N*0.32)||(Math.abs(dy)<1.6&&Math.abs(dx)<N*0.32)?1:0; }
+    else if(kind==="letter"){ v=((Math.abs(dx+N*0.16)<1.8&&Math.abs(dy)<N*0.3)||(Math.abs(dy-N*0.3)<1.8&&dx>-N*0.16&&dx<N*0.2))?1:0; }
+    a[y*N+x]=v;
+  }
+  return a;
+}
+function mulberry32(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+/* GS: phase-only hologram. Returns phase map, reconstructed intensity (fftshifted
+   so target centre aligns), correlation with target, error history. */
+function gerchbergSaxton(kind,iters,N,seed){
+  N=N||64; iters=iters||60;
+  var target=targetPattern(kind,N);
+  var rnd=mulberry32(seed==null?7:seed);
+  var re=new Float64Array(N*N),im=new Float64Array(N*N),i;
+  for(i=0;i<N*N;i++){ var ph=rnd()*2*Math.PI; re[i]=Math.cos(ph); im[i]=Math.sin(ph); }
+  var errors=[];
+  function shiftedIntensity(rr,ii){
+    var out=new Float64Array(N*N);
+    for(var y=0;y<N;y++)for(var x=0;x<N;x++){
+      var sx=(x+N/2)%N, sy=(y+N/2)%N;
+      out[y*N+x]=rr[sy*N+sx]*rr[sy*N+sx]+ii[sy*N+sx]*ii[sy*N+sx];
+    }
+    return out;
+  }
+  function corrWith(inten){
+    var st=0,si=0,stt=0,sii=0,sti=0,n=N*N;
+    for(var j=0;j<n;j++){st+=target[j];si+=inten[j];}
+    var mt=st/n,mi=si/n;
+    for(j=0;j<n;j++){var a=target[j]-mt,b=inten[j]-mi;stt+=a*a;sii+=b*b;sti+=a*b;}
+    return sti/Math.sqrt(Math.max(stt*sii,1e-30));
+  }
+  for(var it=0;it<iters;it++){
+    fft2(re,im,N,false); // to image plane (unshifted)
+    // impose target amplitude (in shifted coordinates)
+    var inten=shiftedIntensity(re,im);
+    if(it%5===0||it===iters-1) errors.push({iter:it,correlation:corrWith(inten)});
+    var scale=0; for(i=0;i<N*N;i++)scale+=target[i]*target[i];
+    var ampScale=Math.sqrt((N*N)/Math.max(scale,1)); // energy matching (Parseval)
+    for(var y=0;y<N;y++)for(var x=0;x<N;x++){
+      var sx=(x+N/2)%N, sy=(y+N/2)%N, idx=sy*N+sx;
+      var mag=Math.hypot(re[idx],im[idx])||1e-12;
+      var want=target[y*N+x]*ampScale;
+      re[idx]*=want/mag; im[idx]*=want/mag;
+    }
+    fft2(re,im,N,true); // back to hologram plane
+    for(i=0;i<N*N;i++){ var m=Math.hypot(re[i],im[i])||1e-12; re[i]/=m; im[i]/=m; } // phase-only
+  }
+  var phase=new Float64Array(N*N);
+  for(i=0;i<N*N;i++)phase[i]=Math.atan2(im[i],re[i]);
+  fft2(re,im,N,false);
+  var finalI=shiftedIntensity(re,im);
+  var maxI=0; for(i=0;i<N*N;i++)if(finalI[i]>maxI)maxI=finalI[i];
+  var normI=new Float64Array(N*N);
+  for(i=0;i<N*N;i++)normI[i]=finalI[i]/maxI;
+  // diffraction efficiency: fraction of energy inside target support
+  var eIn=0,eTot=0;
+  for(i=0;i<N*N;i++){eTot+=finalI[i]; if(target[i]>0)eIn+=finalI[i];}
+  return {N:N,target:target,phase:phase,intensity:normI,rawIntensity:finalI,
+          correlation:corrWith(finalI),efficiency:eIn/eTot,errors:errors,iterations:iters};
+}
+
+/* ---------- UI ---------- */
+var $=function(id){return document.getElementById(id);};
+var state={params:null,steer:null,supercell:null,lens:null,holo:null};
+function fmt(x,d){if(x==null||!isFinite(x))return "—";return (+x).toFixed(d==null?2:d);}
+function stat(k,v){return '<div class="stat"><div class="v">'+v+'</div><div class="k">'+k+'</div></div>';}
+function ctxOf(cv){ if(!cv)return null; try{return cv.getContext&&cv.getContext("2d");}catch(e){return null;} }
+
+function drawSteer(p,grad,thetaOut){
+  var cv=$("cvSteer"),ctx=ctxOf(cv); if(!ctx)return;
+  var W=cv.width,H=cv.height,cx=W/2,cy=H*0.55,len=210;
+  ctx.clearRect(0,0,W,H);
+  // metasurface strip with phase-gradient colouring
+  var M=p.cells,cellW=(W-160)/M;
+  for(var k=0;k<M;k++){
+    var hue=260-200*k/M;
+    ctx.fillStyle="hsl("+hue+",70%,"+(38+22*k/M)+"%)";
+    ctx.fillRect(80+k*cellW,cy-14,cellW-3,28);
+  }
+  ctx.fillStyle="#b3a8d9";ctx.font="20px system-ui";
+  ctx.fillText("超穎表面（顏色＝相位 0→2π）",80,cy+44);
+  ctx.strokeStyle="#382d63";ctx.setLineDash([6,6]);
+  ctx.beginPath();ctx.moveTo(cx,30);ctx.lineTo(cx,H-30);ctx.stroke();ctx.setLineDash([]);
+  function ray(thetaDeg,dir,color,label){
+    if(thetaDeg==null)return;
+    var a=thetaDeg*RAD;
+    var x2=cx+dir*len*Math.sin(a), y2=cy-dir*len*Math.cos(a);
+    ctx.strokeStyle=color;ctx.lineWidth=4;ctx.beginPath();
+    ctx.moveTo(cx,cy);ctx.lineTo(x2,y2);ctx.stroke();
+    ctx.fillStyle=color;ctx.beginPath();ctx.arc(x2,y2,7,0,7);ctx.fill();
+    ctx.fillText(label,x2-30,y2+(dir>0?-16:28));
+  }
+  ray(p.thetaI,-1,"#a78bfa","入射 "+fmt(p.thetaI,0)+"°");
+  ray(thetaOut,1,"#fbbf24","出射 "+fmt(thetaOut,1)+"°");
+  ray(p.thetaI,1,"rgba(179,168,217,.45)","零階");
+}
+function drawLens(p){
+  var cv=$("cvLens"),ctx=ctxOf(cv); if(!ctx)return;
+  var W=cv.width,H=cv.height,pad=46;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle="#382d63";ctx.fillStyle="#b3a8d9";ctx.font="19px system-ui";ctx.lineWidth=1;
+  for(var g=0;g<=4;g++){var y=20+(H-70)*g/4;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(W-16,y);ctx.stroke();
+    ctx.fillText(fmt(2*Math.PI*(1-g/4),1),2,y+6);}
+  ctx.fillText("r=0",pad,H-12);ctx.fillText("r=R="+p.radius+" µm",W-150,H-12);
+  ctx.strokeStyle="#fbbf24";ctx.lineWidth=2.6;ctx.beginPath();
+  var prev=null;
+  for(var i=0;i<=600;i++){
+    var r=p.radius*i/600, ph=lensPhase(r,p.focal,p.lambda);
+    var x=pad+(W-pad-16)*i/600, y=20+(H-70)*(1-ph/(2*Math.PI));
+    if(prev!==null&&Math.abs(ph-prev)>Math.PI){ctx.stroke();ctx.beginPath();ctx.moveTo(x,y);}
+    else if(i===0)ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    prev=ph;
+  }
+  ctx.stroke();
+}
+function drawHolo(h){
+  var cv=$("cvHolo"),ctx=ctxOf(cv); if(!ctx||!h)return;
+  var W=cv.width,H=cv.height,N=h.N,panel=Math.min((W-40)/3,H-60),ox=[14,14+panel+6,14+2*(panel+6)],oy=34;
+  ctx.clearRect(0,0,W,H);ctx.fillStyle="#b3a8d9";ctx.font="19px system-ui";
+  ["目標","重建強度","相位 Φ"].forEach(function(t,i){ctx.fillText(t,ox[i],24);});
+  var cell=panel/N;
+  for(var y=0;y<N;y++)for(var x=0;x<N;x++){
+    var idx=y*N+x;
+    ctx.fillStyle="rgb("+Math.round(255*h.target[idx])+",180,60)";
+    if(h.target[idx]>0)ctx.fillRect(ox[0]+x*cell,oy+y*cell,cell+0.5,cell+0.5);
+    var v=Math.round(255*Math.min(1,h.intensity[idx]));
+    ctx.fillStyle="rgb("+v+","+Math.round(v*0.75)+",255)";
+    ctx.fillRect(ox[1]+x*cell,oy+y*cell,cell+0.5,cell+0.5);
+    var hue=(h.phase[idx]+Math.PI)/(2*Math.PI)*300;
+    ctx.fillStyle="hsl("+hue+",75%,55%)";
+    ctx.fillRect(ox[2]+x*cell,oy+y*cell,cell+0.5,cell+0.5);
+  }
+}
+function readParams(){
+  return {lambda:+$("lambda").value,thetaI:+$("thetaI").value,thetaT:+$("thetaT").value,
+    period:+$("period").value,cells:+$("cells").value,radius:+$("radius").value,
+    focal:+$("focal").value,iters:+$("iters").value,holoTarget:$("holoTarget").value};
+}
+function update(runHolo){
+  var p=readParams(); state.params=p;
+  $("vLam").textContent=p.lambda+" nm";$("vThi").textContent=p.thetaI+"°";
+  $("vTht").textContent=p.thetaT+"°";$("vP").textContent=p.period+" nm";
+  $("vM").textContent=p.cells;$("vR").textContent=p.radius+" µm";
+  $("vF").textContent=p.focal+" µm";$("vIt").textContent=p.iters;
+  var grad=requiredGradient(p.thetaI,p.thetaT,p.lambda);
+  var supercellNm=p.cells*p.period;
+  var gradFromCells=2*Math.PI/supercellNm; // gradient the discrete supercell actually gives
+  var actual=steeringAngle(p.thetaI,p.lambda,gradFromCells);
+  var orders=gratingOrders(p.thetaI,p.lambda,supercellNm,3);
+  var sc=designSupercell(p.cells,p.lambda);
+  state.steer={gradient:grad,supercellNm:supercellNm,actual:actual,orders:orders};
+  state.supercell=sc;
+  drawSteer(p,grad,actual.thetaDeg);
+  var prop=orders.filter(function(o){return o.propagating;})
+                 .map(function(o){return "m="+o.m+":"+fmt(o.thetaDeg,1)+"°";}).join(" · ");
+  $("steerStats").innerHTML=
+    stat("所需相位梯度 dΦ/dx (rad/µm)",fmt(grad*1000,2))+
+    stat("超晶胞週期 Λ (nm)",supercellNm)+
+    stat("實際出射角（由 Λ 決定）",actual.evanescent?"倏逝波":fmt(actual.thetaDeg,2)+"°")+
+    stat("目標角",p.thetaT+"°")+
+    stat("階梯效率上限 sinc²(1/M)",fmt(sc.staircaseEfficiency*100,1)+"%")+
+    stat("估計效率（含庫穿透率）",fmt(sc.estimatedEfficiency*100,1)+"%")+
+    stat("可傳播繞射階次",prop||"無");
+  var html="<table><tr><th>k</th><th>目標相位 (°)</th><th>柱寬 (nm)</th><th>庫相位 (°)</th><th>誤差 (°)</th><th>穿透率</th></tr>";
+  sc.cells.forEach(function(c){
+    html+="<tr><td>"+c.k+"</td><td>"+fmt(c.targetPhase*DEG,0)+"</td><td>"+fmt(c.width,0)+
+      "</td><td>"+fmt(c.phase*DEG,0)+"</td><td>"+fmt(c.phaseErrorDeg,1)+"</td><td>"+fmt(c.transmission,2)+"</td></tr>";
+  });
+  html+="</table>";
+  $("cellTable").innerHTML=html;
+  var NA=numericalAperture(p.radius,p.focal);
+  state.lens={NA:NA,spot:focalSpotUm(p.lambda,NA),zones:fresnelZones(p.radius,p.focal,p.lambda),
+              maxPeriod:minPeriodForLens(p.radius,p.focal,p.lambda)};
+  drawLens(p);
+  $("lensStats").innerHTML=
+    stat("數值孔徑 NA",fmt(NA,3))+
+    stat("f/#",fmt(p.focal/(2*p.radius),2))+
+    stat("Airy 光斑半徑 (µm)",fmt(state.lens.spot,2))+
+    stat("2π 相位環帶數",fmt(state.lens.zones,1))+
+    stat("取樣週期上限 λ/2NA (nm)",fmt(state.lens.maxPeriod,0))+
+    stat("目前週期 p 是否足夠",p.period<=state.lens.maxPeriod?"足夠":"不足（邊緣欠取樣）");
+  if(runHolo||!state.holo){
+    var h=gerchbergSaxton(p.holoTarget,p.iters,64,7);
+    state.holo=h; drawHolo(h);
+    $("holoStats").innerHTML=
+      stat("重建相關係數",fmt(h.correlation,3))+
+      stat("目標區能量效率",fmt(h.efficiency*100,1)+"%")+
+      stat("迭代次數",h.iterations)+
+      stat("相位圖尺寸","64×64");
+  }
+}
+["lambda","thetaI","thetaT","period","cells","radius","focal","iters"].forEach(function(id){
+  $(id).addEventListener("input",function(){update(false);});
+});
+$("holoTarget").addEventListener("change",function(){update(true);});
+$("runHolo").addEventListener("click",function(){update(true);});
+update(true);
+
+window.__app={steeringAngle:steeringAngle,requiredGradient:requiredGradient,
+  gratingOrders:gratingOrders,staircaseEfficiency:staircaseEfficiency,
+  libraryPhase:libraryPhase,libraryTransmission:libraryTransmission,libraryTable:libraryTable,
+  widthForPhase:widthForPhase,designSupercell:designSupercell,LIB:LIB,
+  lensPhase:lensPhase,lensPhaseUnwrapped:lensPhaseUnwrapped,numericalAperture:numericalAperture,
+  focalSpotUm:focalSpotUm,fresnelZones:fresnelZones,minPeriodForLens:minPeriodForLens,
+  fft2:fft2,targetPattern:targetPattern,gerchbergSaxton:gerchbergSaxton,
+  wrapPi:wrapPi,wrap2pi:wrap2pi,state:state,update:update};
+</script>
+</body>
+</html>
